@@ -19,3 +19,7 @@ and `Secret`.
 cargo check
 cargo test
 ```
+
+## License
+
+MIT
