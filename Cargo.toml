@@ -1,0 +1,22 @@
+[package]
+name = "docklet-driver-api"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "Shared driver interface, DTOs and error types for Docklet database drivers"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[features]
+# Drivers as processes: `protocol::serve` in a driver's executable, `protocol::RemoteDriver` in the app.
+protocol = ["dep:serde_json", "dep:futures-executor"]
+
+[dependencies]
+async-trait = "0.1"
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+serde_json = { version = "1", optional = true }
+futures-executor = { version = "0.3", optional = true }
+
+[dev-dependencies]
+serde_json = "1"
