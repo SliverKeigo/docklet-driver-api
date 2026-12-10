@@ -18,7 +18,7 @@ pub use model::{
     ColumnInfo, ConnectionConfig, ConstraintInfo, ConstraintKind, ForeignKeyTarget, IndexColumn, IndexInfo,
     ReferencingKey, TableDetails, TableStats, TriggerInfo, ConnectionId, ConnectionSummary, DatabaseKind, ObjectKind,
     OracleConnectBy, QueryColumn, QueryId, QueryRequest, QueryResult, QueryRow, SchemaInfo,
-    TableDescription, TableInfo, Value,
+    TableDescription, TableInfo, Value, SchemaObject, ExportedDdl,
 };
 pub use secret::Secret;
 

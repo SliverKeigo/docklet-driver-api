@@ -101,6 +101,30 @@ pub enum ObjectKind {
     View,
 }
 
+/// An object of a schema an export can write: a table, view, sequence,
+/// stored code, trigger. `kind` is the database's own word (`TABLE`,
+/// `PACKAGE`, ...).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SchemaObject {
+    pub kind: String,
+    pub name: String,
+    /// Tables: the tables of the same schema its foreign keys point to.
+    #[serde(default)]
+    pub references: Vec<String>,
+}
+
+/// An object's DDL as an export writes it: statements ending in `;` (SQL) or
+/// a line of `/` (PL/SQL). A table's foreign keys come apart, to run once
+/// every table exists and holds its rows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportedDdl {
+    pub ddl: String,
+    #[serde(default)]
+    pub foreign_keys: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TableInfo {
@@ -298,4 +322,10 @@ pub struct QueryResult {
     /// True when more rows existed than `max_rows`.
     pub truncated: bool,
     pub elapsed_ms: u64,
+    /// A transaction is open on the connection after this statement: its
+    /// changes wait for [`commit`](crate::DatabaseDriver::commit) or
+    /// [`rollback`](crate::DatabaseDriver::rollback). Drivers without
+    /// transaction control leave it false.
+    #[serde(default)]
+    pub in_transaction: bool,
 }

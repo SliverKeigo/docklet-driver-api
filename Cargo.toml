@@ -1,6 +1,6 @@
 [package]
 name = "docklet-driver-api"
-version = "0.1.0"
+version = "0.1.2"
 edition = "2024"
 rust-version = "1.85"
 description = "Shared driver interface, DTOs and error types for Docklet database drivers"
@@ -15,7 +15,7 @@ protocol = ["dep:serde_json", "dep:futures-executor"]
 async-trait = "0.1"
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"
-serde_json = { version = "1", optional = true }
+serde_json = { version = "1", optional = true, features = ["raw_value"] }
 futures-executor = { version = "0.3", optional = true }
 
 [dev-dependencies]

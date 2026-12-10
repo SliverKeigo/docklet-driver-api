@@ -18,11 +18,12 @@ use std::thread;
 use async_trait::async_trait;
 use futures_executor::block_on;
 use serde::{Deserialize, Serialize};
-use serde_json::Value as Json;
+use serde_json::{value::RawValue, Value as Json};
 
 use crate::{
     api_compatible, ConnectionConfig, ConnectionId, ConnectionSummary, DatabaseDriver, DatabaseError, DatabaseKind,
     QueryId, QueryRequest, QueryResult, SchemaInfo, Secret, TableDescription, TableDetails, TableInfo, API_VERSION,
+    SchemaObject, ExportedDdl,
 };
 
 /// One call of [`DatabaseDriver`], or the handshake.
@@ -43,6 +44,11 @@ pub enum Call {
     CancelQuery { connection: ConnectionId, query: QueryId },
     DescribeDetails { connection: ConnectionId, schema: String, table: String },
     ObjectDdl { connection: ConnectionId, schema: String, name: String },
+    SetAutoCommit { connection: ConnectionId, on: bool },
+    Commit { connection: ConnectionId },
+    Rollback { connection: ConnectionId },
+    ListObjects { connection: ConnectionId, schema: String },
+    ExportDdl { connection: ConnectionId, schema: String, kind: String, name: String },
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -104,6 +110,13 @@ fn handle(driver: &dyn DatabaseDriver, driver_version: &str, call: Call) -> Resu
             to_json(block_on(driver.describe_details(&connection, &schema, &table))?)
         }
         Call::ObjectDdl { connection, schema, name } => to_json(block_on(driver.object_ddl(&connection, &schema, &name))?),
+        Call::SetAutoCommit { connection, on } => to_json(block_on(driver.set_auto_commit(&connection, on))?),
+        Call::Commit { connection } => to_json(block_on(driver.commit(&connection))?),
+        Call::Rollback { connection } => to_json(block_on(driver.rollback(&connection))?),
+        Call::ListObjects { connection, schema } => to_json(block_on(driver.list_objects(&connection, &schema))?),
+        Call::ExportDdl { connection, schema, kind, name } => {
+            to_json(block_on(driver.export_ddl(&connection, &schema, &kind, &name))?)
+        }
     }
 }
 
@@ -152,24 +165,38 @@ pub fn serve_io<R: BufRead, W: Write + Send + 'static>(
     Ok(())
 }
 
+#[derive(Deserialize)]
+struct WireResponse {
+    id: u64,
+    #[serde(default)]
+    ok: Option<Box<RawValue>>,
+    #[serde(default)]
+    error: Option<DatabaseError>,
+}
+
 /// The app's end of one driver process (or of any pair of streams).
 pub struct Link {
     writer: Mutex<Box<dyn Write + Send>>,
-    pending: Arc<Mutex<HashMap<u64, mpsc::Sender<Response>>>>,
+    pending: Arc<Mutex<HashMap<u64, mpsc::Sender<WireResponse>>>>,
     alive: Arc<AtomicBool>,
     next: AtomicU64,
     child: Option<Mutex<Child>>,
 }
 
 impl Link {
-    pub fn new(reader: impl BufRead + Send + 'static, writer: impl Write + Send + 'static, child: Option<Child>) -> Self {
-        let pending: Arc<Mutex<HashMap<u64, mpsc::Sender<Response>>>> = Arc::default();
+    pub fn new(mut reader: impl BufRead + Send + 'static, writer: impl Write + Send + 'static, child: Option<Child>) -> Self {
+        let pending: Arc<Mutex<HashMap<u64, mpsc::Sender<WireResponse>>>> = Arc::default();
         let alive = Arc::new(AtomicBool::new(true));
         let (pending_reader, alive_reader) = (pending.clone(), alive.clone());
         thread::spawn(move || {
-            for line in reader.lines() {
-                let Ok(line) = line else { break };
-                let Ok(response) = serde_json::from_str::<Response>(&line) else { continue };
+            let mut line = String::with_capacity(64 * 1024);
+            loop {
+                line.clear();
+                match reader.read_line(&mut line) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {}
+                }
+                let Ok(response) = serde_json::from_str::<WireResponse>(&line) else { continue };
                 if let Some(waiting) = pending_reader.lock().expect("pending lock").remove(&response.id) {
                     let _ = waiting.send(response);
                 }
@@ -193,14 +220,14 @@ impl Link {
         let mut child = command.spawn()?;
         let stdin = child.stdin.take().expect("piped stdin");
         let stdout = child.stdout.take().expect("piped stdout");
-        Ok(Self::new(BufReader::new(stdout), stdin, Some(child)))
+        Ok(Self::new(BufReader::with_capacity(256 * 1024, stdout), stdin, Some(child)))
     }
 
     pub fn is_alive(&self) -> bool {
         self.alive.load(Ordering::SeqCst)
     }
 
-    pub fn call(&self, call: Call) -> Result<Json, DatabaseError> {
+    fn call_raw(&self, call: Call) -> Result<Option<Box<RawValue>>, DatabaseError> {
         let gone = || internal("驱动进程已退出");
         let id = self.next.fetch_add(1, Ordering::SeqCst);
         let (send, receive) = mpsc::channel();
@@ -220,8 +247,18 @@ impl Link {
         let response = receive.recv().map_err(|_| gone())?;
         match response.error {
             Some(error) => Err(error),
-            None => Ok(response.ok.unwrap_or(Json::Null)),
+            None => Ok(response.ok),
         }
+    }
+
+    pub fn call_typed<T: for<'de> Deserialize<'de>>(&self, call: Call) -> Result<T, DatabaseError> {
+        let raw = self.call_raw(call)?;
+        let json = raw.as_deref().map(RawValue::get).unwrap_or("null");
+        serde_json::from_str(json).map_err(|e| internal(format!("driver reply: {e}")))
+    }
+
+    pub fn call(&self, call: Call) -> Result<Json, DatabaseError> {
+        self.call_typed(call)
     }
 }
 
@@ -261,7 +298,8 @@ impl RemoteDriver {
             return Ok(link.clone());
         }
         let link = Arc::new((self.connect)().map_err(|e| internal(format!("无法启动驱动：{e}")))?);
-        let hello: Hello = serde_json::from_value(link.call(Call::Hello)?)
+        let hello: Hello = link
+            .call_typed(Call::Hello)
             .map_err(|e| internal(format!("驱动握手失败：{e}")))?;
         if hello.kind != self.kind {
             return Err(internal(format!("驱动报告的类型是 {:?}，不是 {:?}", hello.kind, self.kind)));
@@ -275,13 +313,11 @@ impl RemoteDriver {
 
     /// The handshake, starting the process if needed.
     pub fn hello(&self) -> Result<Hello, DatabaseError> {
-        let json = self.link()?.call(Call::Hello)?;
-        serde_json::from_value(json).map_err(|e| internal(e.to_string()))
+        self.link()?.call_typed(Call::Hello)
     }
 
     fn call<T: for<'de> Deserialize<'de>>(&self, call: Call) -> Result<T, DatabaseError> {
-        let json = self.link()?.call(call)?;
-        serde_json::from_value(json).map_err(|e| internal(format!("driver reply: {e}")))
+        self.link()?.call_typed(call)
     }
 }
 
@@ -329,6 +365,26 @@ impl DatabaseDriver for RemoteDriver {
     }
     async fn object_ddl(&self, connection: &ConnectionId, schema: &str, name: &str) -> Result<String, DatabaseError> {
         self.call(Call::ObjectDdl { connection: connection.clone(), schema: schema.to_owned(), name: name.to_owned() })
+    }
+    async fn set_auto_commit(&self, connection: &ConnectionId, on: bool) -> Result<(), DatabaseError> {
+        self.call(Call::SetAutoCommit { connection: connection.clone(), on })
+    }
+    async fn commit(&self, connection: &ConnectionId) -> Result<(), DatabaseError> {
+        self.call(Call::Commit { connection: connection.clone() })
+    }
+    async fn rollback(&self, connection: &ConnectionId) -> Result<(), DatabaseError> {
+        self.call(Call::Rollback { connection: connection.clone() })
+    }
+    async fn list_objects(&self, connection: &ConnectionId, schema: &str) -> Result<Vec<SchemaObject>, DatabaseError> {
+        self.call(Call::ListObjects { connection: connection.clone(), schema: schema.to_owned() })
+    }
+    async fn export_ddl(&self, connection: &ConnectionId, schema: &str, kind: &str, name: &str) -> Result<ExportedDdl, DatabaseError> {
+        self.call(Call::ExportDdl {
+            connection: connection.clone(),
+            schema: schema.to_owned(),
+            kind: kind.to_owned(),
+            name: name.to_owned(),
+        })
     }
 }
 

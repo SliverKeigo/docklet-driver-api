@@ -2,7 +2,7 @@ use async_trait::async_trait;
 
 use crate::{
     ConnectionConfig, ConnectionId, ConnectionSummary, DatabaseError, DatabaseKind, QueryId,
-    QueryRequest, QueryResult, SchemaInfo, Secret, TableDescription, TableDetails, TableInfo,
+    QueryRequest, QueryResult, SchemaInfo, Secret, TableDescription, TableDetails, TableInfo, SchemaObject, ExportedDdl,
 };
 
 /// The interface every Docklet database driver implements.
@@ -89,6 +89,45 @@ pub trait DatabaseDriver: Send + Sync {
     ) -> Result<String, DatabaseError> {
         let _ = (connection, schema, name);
         Err(DatabaseError::Unsupported { kind: self.kind(), operation: "object_ddl".into() })
+    }
+
+    /// The objects of `schema` an export can write, in no particular order.
+    async fn list_objects(&self, connection: &ConnectionId, schema: &str) -> Result<Vec<SchemaObject>, DatabaseError> {
+        let _ = (connection, schema);
+        Err(DatabaseError::Unsupported { kind: self.kind(), operation: "list_objects".into() })
+    }
+
+    /// The DDL of one object `list_objects` gave, for an export script.
+    async fn export_ddl(
+        &self,
+        connection: &ConnectionId,
+        schema: &str,
+        kind: &str,
+        name: &str,
+    ) -> Result<ExportedDdl, DatabaseError> {
+        let _ = (connection, schema, kind, name);
+        Err(DatabaseError::Unsupported { kind: self.kind(), operation: "export_ddl".into() })
+    }
+
+    /// Auto-commit on: each statement commits as it runs (an open transaction
+    /// is committed first). Off: the first change opens a transaction that
+    /// waits for [`commit`](Self::commit) or [`rollback`](Self::rollback);
+    /// disconnecting rolls it back. Connections start with it on.
+    async fn set_auto_commit(&self, connection: &ConnectionId, on: bool) -> Result<(), DatabaseError> {
+        let _ = (connection, on);
+        Err(DatabaseError::Unsupported { kind: self.kind(), operation: "set_auto_commit".into() })
+    }
+
+    /// Commits the open transaction; nothing open, nothing happens.
+    async fn commit(&self, connection: &ConnectionId) -> Result<(), DatabaseError> {
+        let _ = connection;
+        Err(DatabaseError::Unsupported { kind: self.kind(), operation: "commit".into() })
+    }
+
+    /// Rolls back the open transaction; nothing open, nothing happens.
+    async fn rollback(&self, connection: &ConnectionId) -> Result<(), DatabaseError> {
+        let _ = connection;
+        Err(DatabaseError::Unsupported { kind: self.kind(), operation: "rollback".into() })
     }
 
     /// Whether the driver can work on this machine (its client library found,
