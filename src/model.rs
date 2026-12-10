@@ -22,6 +22,16 @@ pub struct ConnectionId(pub String);
 #[serde(transparent)]
 pub struct QueryId(pub String);
 
+/// Transport encryption mode for network database connections.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SslMode {
+    #[default]
+    Disable,
+    Prefer,
+    Require,
+}
+
 /// Where and how to connect. Holds no password: secrets travel separately as
 /// [`crate::Secret`] and are stored in the platform keychain.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -38,6 +48,8 @@ pub enum ConnectionConfig {
         port: u16,
         database: String,
         user: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ssl_mode: Option<SslMode>,
     },
     #[serde(rename_all = "camelCase")]
     Mysql {
@@ -45,6 +57,8 @@ pub enum ConnectionConfig {
         port: u16,
         database: Option<String>,
         user: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ssl_mode: Option<SslMode>,
     },
     #[serde(rename_all = "camelCase")]
     Oracle {
@@ -55,6 +69,8 @@ pub enum ConnectionConfig {
         #[serde(default)]
         connect_by: OracleConnectBy,
         user: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ssl_mode: Option<SslMode>,
     },
 }
 

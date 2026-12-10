@@ -19,6 +19,7 @@ fn connection_config_serializes_without_password_and_with_kind_tag() {
         port: 5432,
         database: "app".into(),
         user: "dev".into(),
+        ssl_mode: None,
     };
     let json = serde_json::to_value(&config).unwrap();
     assert_eq!(
