@@ -1,8 +1,4 @@
 //! Shared contract between Docklet and its database drivers.
-//!
-//! Every driver crate (`docklet-ext-sqlite`, `docklet-ext-postgres`, ...) implements
-//! [`DatabaseDriver`] against these DTOs. The crate knows nothing about Native Shell,
-//! the UI, or any concrete database client library.
 
 mod driver;
 mod error;
@@ -15,25 +11,37 @@ pub mod protocol;
 pub use driver::DatabaseDriver;
 pub use error::DatabaseError;
 pub use model::{
-    ColumnInfo, ConnectionConfig, ConstraintInfo, ConstraintKind, ForeignKeyTarget, IndexColumn, IndexInfo,
-    ReferencingKey, TableDetails, TableStats, TriggerInfo, ConnectionId, ConnectionSummary, DatabaseKind, ObjectKind,
-    OracleConnectBy, QueryColumn, QueryId, QueryRequest, QueryResult, QueryRow, SchemaInfo, SslMode,
-    TableDescription, TableInfo, Value, SchemaObject, ExportedDdl,
+    ColumnInfo, ConnectionConfig, ConnectionId, ConnectionSummary, ConstraintInfo, ConstraintKind,
+    DatabaseKind, ExportedDdl, ForeignKeyTarget, IndexColumn, IndexInfo, ObjectKind,
+    OracleConnectBy, QueryColumn, QueryId, QueryRequest, QueryResult, QueryRow, ReferencingKey,
+    SchemaInfo, SchemaObject, SslMode, TableDescription, TableDetails, TableInfo, TableStats,
+    TriggerInfo, Value,
 };
 pub use secret::Secret;
 
-/// Version of this contract. Drivers report the version they were built against so
-/// the app can refuse a driver compiled for an incompatible major version.
 pub const API_VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// Whether a driver built against `driver` works with an app built against
-/// `app`: the same major version, and while it is 0, the same minor one.
+/// Parses a strict `major.minor[.patch]` version (rejecting garbage segments).
+fn parse_semver(v: &str) -> Option<(u64, u64)> {
+    let mut it = v.trim().strip_prefix('v').unwrap_or(v.trim()).split('.');
+    let major = it.next()?.parse::<u64>().ok()?;
+    let minor = it.next()?.parse::<u64>().ok()?;
+    if let Some(patch) = it.next() {
+        let patch_core = patch.split(['-', '+']).next().unwrap_or("");
+        patch_core.parse::<u64>().ok()?;
+    }
+    if it.next().is_some() {
+        return None;
+    }
+    Some((major, minor))
+}
+
+/// Whether a driver built against `driver` works with an app built against `app`:
+/// identical major version, and while major is 0, identical minor version.
 pub fn api_compatible(app: &str, driver: &str) -> bool {
-    let parts = |v: &str| v.split('.').map(|p| p.parse::<u64>().ok()).take(2).collect::<Vec<_>>();
-    let (a, d) = (parts(app), parts(driver));
-    match (a.first(), d.first()) {
-        (Some(Some(0)), Some(Some(0))) => a.get(1) == d.get(1) && a.get(1).is_some_and(|m| m.is_some()),
-        (Some(Some(x)), Some(Some(y))) => x == y,
+    match (parse_semver(app), parse_semver(driver)) {
+        (Some((0, ma)), Some((0, md))) => ma == md,
+        (Some((a, _)), Some((d, _))) => a == d,
         _ => false,
     }
 }

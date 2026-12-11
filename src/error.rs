@@ -3,18 +3,12 @@ use serde::{Deserialize, Serialize};
 use crate::{ConnectionId, DatabaseKind, QueryId};
 
 /// Errors every driver reports in the same shape.
-///
-/// Messages must never contain passwords or full connection strings; drivers
-/// pass sanitized text only.
+/// Messages must never contain passwords or full connection strings.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 #[serde(tag = "code", rename_all = "camelCase")]
 pub enum DatabaseError {
-    /// The driver does not implement this operation (yet, or for this database).
     #[error("{kind:?} driver does not support {operation}")]
-    Unsupported {
-        kind: DatabaseKind,
-        operation: String,
-    },
+    Unsupported { kind: DatabaseKind, operation: String },
     #[error("invalid connection config: {message}")]
     InvalidConfig { message: String },
     #[error("connection failed: {message}")]
@@ -29,9 +23,9 @@ pub enum DatabaseError {
     Query {
         message: String,
         /// Database-specific error code (SQLSTATE, ORA-xxxxx, ...), when known.
+        #[serde(default, rename = "sqlState", alias = "sql_state")]
         sql_state: Option<String>,
     },
-    /// The statement changes data or schema and the request did not allow it.
     #[error("statement requires confirmation before it can modify data or schema")]
     MutationNotConfirmed,
     #[error("query {} was cancelled", query.0)]

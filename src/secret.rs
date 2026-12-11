@@ -1,11 +1,8 @@
 use std::fmt;
+use std::sync::atomic::{compiler_fence, Ordering};
 
 /// A password or token handed to a driver for one `connect` call.
-///
-/// It is deliberately not `Serialize`/`Deserialize` and never prints its contents,
-/// so it cannot end up in JSON, logs or error messages by accident. Secrets are
-/// read from the platform keychain by the app and passed in separately from
-/// [`crate::ConnectionConfig`].
+/// Never serializes, never prints its contents, and zeroizes its buffer on drop.
 #[derive(Clone)]
 pub struct Secret(String);
 
@@ -14,9 +11,21 @@ impl Secret {
         Self(value.into())
     }
 
-    /// The raw value, for the driver to hand to its client library.
     pub fn expose(&self) -> &str {
         &self.0
+    }
+}
+
+impl Drop for Secret {
+    fn drop(&mut self) {
+        // SAFETY: overwriting the UTF-8 buffer with NUL bytes keeps it valid UTF-8 before deallocation.
+        unsafe {
+            let bytes = self.0.as_bytes_mut();
+            for b in bytes.iter_mut() {
+                std::ptr::write_volatile(b, 0);
+            }
+        }
+        compiler_fence(Ordering::SeqCst);
     }
 }
 
