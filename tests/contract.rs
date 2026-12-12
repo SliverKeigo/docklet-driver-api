@@ -110,3 +110,25 @@ fn oracle_config_defaults_to_service_name_and_accepts_sid() {
         }
     ));
 }
+
+#[test]
+fn mssql_config_roundtrips_with_kind_tag() {
+    let config = ConnectionConfig::Mssql {
+        host: "sql.local".into(),
+        port: 1433,
+        database: "master".into(),
+        user: "sa".into(),
+        ssl_mode: Some(docklet_driver_api::SslMode::Prefer),
+    };
+    let json = serde_json::to_value(&config).unwrap();
+    assert_eq!(
+        json,
+        serde_json::json!({
+            "kind": "mssql", "host": "sql.local", "port": 1433,
+            "database": "master", "user": "sa", "sslMode": "prefer"
+        })
+    );
+    assert_eq!(config.kind(), DatabaseKind::Mssql);
+    let back: ConnectionConfig = serde_json::from_value(json).unwrap();
+    assert_eq!(back, config);
+}

@@ -39,6 +39,16 @@ impl<'a> Scanner<'a> {
             self.i = (self.i + 2).min(len);
             return Some(Tok::Other);
         }
+        // SQL Server [bracket] quoted identifiers (`]]` escapes `]`)
+        if c == b'[' {
+            self.i += 1;
+            while self.i < len {
+                if b[self.i] == b']' {
+                    if self.i + 1 < len && b[self.i + 1] == b']' { self.i += 2; } else { self.i += 1; break; }
+                } else { self.i += 1; }
+            }
+            return Some(Tok::Other);
+        }
         // Quoted strings / identifiers
         if matches!(c, b'\'' | b'"' | b'`') {
             self.i += 1;
@@ -135,7 +145,7 @@ pub fn transaction_control(sql: &str) -> Option<&'static str> {
         if saw_semi { return None; }
         match tok {
             Tok::Semi => saw_semi = true,
-            Tok::Word(w) if w.eq_ignore_ascii_case("WORK") || w.eq_ignore_ascii_case("TRANSACTION") => {}
+            Tok::Word(w) if w.eq_ignore_ascii_case("WORK") || w.eq_ignore_ascii_case("TRANSACTION") || w.eq_ignore_ascii_case("TRAN") => {}
             _ => return None,
         }
     }
@@ -156,6 +166,7 @@ mod tests {
             "explain plan for select 1 from dual",
             "\u{FEFF}SELECT 'DELETE FROM t; DROP TABLE x' FROM dual",
             "# mysql comment\nSELECT 1",
+            "SELECT [INTO], [DELETE] FROM [dbo].[users]",
         ] {
             assert_eq!(classify(sql), StatementKind::Read, "{sql}");
         }
@@ -187,6 +198,8 @@ mod tests {
         assert_eq!(transaction_control("COMMIT;"), Some("commit"));
         assert_eq!(transaction_control("/* c */ COMMIT WORK;"), Some("commit"));
         assert_eq!(transaction_control("-- note\nROLLBACK TRANSACTION"), Some("rollback"));
+        assert_eq!(transaction_control("COMMIT TRAN;"), Some("commit"));
+        assert_eq!(transaction_control("ROLLBACK TRAN"), Some("rollback"));
         assert_eq!(transaction_control("ROLLBACK\tTO\tsp1"), None);
         assert_eq!(transaction_control("ROLLBACK TO SAVEPOINT sp1"), None);
         assert_eq!(transaction_control("COMMIT; SELECT 1"), None);

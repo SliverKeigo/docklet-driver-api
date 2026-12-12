@@ -13,6 +13,7 @@
 ## 官方数据库驱动
 
 - Oracle：[docklet-ext-oracle](https://github.com/SliverKeigo/docklet-ext-oracle)（纯 Go `go-ora`，无需 Instant Client）
+- SQL Server：[docklet-ext-mssql](https://github.com/SliverKeigo/docklet-ext-mssql)（纯 Go `go-mssqldb`，无需 ODBC / FreeTDS）
 - PostgreSQL：[docklet-ext-postgres](https://github.com/SliverKeigo/docklet-ext-postgres)（纯 Rust，无需 `libpq`）
 - MySQL / MariaDB：[docklet-ext-mysql](https://github.com/SliverKeigo/docklet-ext-mysql)（纯 Rust `rustls`，无需 `libmysqlclient`）
 - SQLite：[docklet-ext-sqlite](https://github.com/SliverKeigo/docklet-ext-sqlite)（纯 Rust，内置 SQLite 3）
@@ -20,7 +21,7 @@
 ## 使用与测试
 
 ```toml
-docklet-driver-api = { git = "https://github.com/SliverKeigo/docklet-driver-api", tag = "v0.1.4", features = ["protocol"] }
+docklet-driver-api = { git = "https://github.com/SliverKeigo/docklet-driver-api", tag = "v0.1.5", features = ["protocol"] }
 ```
 
 ```sh

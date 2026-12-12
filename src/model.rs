@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum DatabaseKind { Sqlite, Postgres, Mysql, Oracle }
+pub enum DatabaseKind { Sqlite, Postgres, Mysql, Oracle, Mssql }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -61,6 +61,15 @@ pub enum ConnectionConfig {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         ssl_mode: Option<SslMode>,
     },
+    #[serde(rename_all = "camelCase")]
+    Mssql {
+        host: String,
+        port: u16,
+        database: String,
+        user: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ssl_mode: Option<SslMode>,
+    },
 }
 
 impl ConnectionConfig {
@@ -70,6 +79,7 @@ impl ConnectionConfig {
             Self::Postgres { .. } => DatabaseKind::Postgres,
             Self::Mysql { .. } => DatabaseKind::Mysql,
             Self::Oracle { .. } => DatabaseKind::Oracle,
+            Self::Mssql { .. } => DatabaseKind::Mssql,
         }
     }
 }

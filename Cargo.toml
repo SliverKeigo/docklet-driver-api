@@ -1,6 +1,6 @@
 [package]
 name = "docklet-driver-api"
-version = "0.1.4"
+version = "0.1.5"
 edition = "2024"
 rust-version = "1.85"
 description = "Shared driver interface, DTOs and error types for Docklet database drivers"
